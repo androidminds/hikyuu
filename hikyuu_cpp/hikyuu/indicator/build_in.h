@@ -149,5 +149,6 @@
 #include "crt/QUANTILE_TRUNC.h"
 #include "crt/RSRS_BETA.h"
 #include "crt/RSRS_BULL.h"
+#include "crt/ISST.h"
 
 #endif /* INDICATOR_BUILD_IN_H_ */

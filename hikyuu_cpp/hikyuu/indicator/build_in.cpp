@@ -145,6 +145,8 @@ void registerIndicatorParts() {
     registerPart_MOD();
     registerPart_NDAY();
     registerPart_UPNDAY();
+    registerPart_ISST();
+
 }
 
 }  // namespace hku
