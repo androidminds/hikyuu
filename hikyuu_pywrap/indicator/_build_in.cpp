@@ -2982,4 +2982,35 @@ void export_Indicator_build_in(py::module& m) {
     :param Factor factor: the factor object (choose one of name and it)
     :param str name: the factor name (the convenient version, choose one of factor and it)
     :rtype: Indicator)");
+
+    m.def(
+      "ISST",
+      [](const py::list& lst) -> Indicator {
+          if (lst.size() % 2 != 0) {
+              throw std::invalid_argument("ISST: list length must be even! format: [start1,end1,start2,end2,...]");
+          }
+          std::vector<double> flat;
+          flat.reserve(lst.size());
+          for (auto item : lst) {
+              flat.push_back(item.cast<double>());
+          }
+          return hku::ISST(flat);
+      });
+
+    m.def(
+      "ISST",
+      [](const hku::Indicator& ind, const py::list& lst) -> Indicator {
+          if (lst.size() % 2 != 0) {
+              throw std::invalid_argument("ISST: list length must be even! format: [start1,end1,start2,end2,...]");
+          }
+          std::vector<double> flat;
+          flat.reserve(lst.size());
+          for (auto item : lst) {
+              flat.push_back(item.cast<double>());
+          }
+          return hku::ISST(ind, flat);
+      });
+
+
+
 }
