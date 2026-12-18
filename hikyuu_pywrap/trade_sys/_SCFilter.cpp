@@ -138,4 +138,18 @@ void export_SCFilter(py::module& m) {
 
     :param double min_price: the minimum price limit
     :param double max_price: the maximum price limit)");
+
+    m.def("SCFilter_BadStock", &hku::SCFilter_BadStock,
+          py::arg("remove_st")=true,
+          py::arg("min_list_year")=2,
+          py::arg("delist_days")=30,
+          R"(SCFilter_BadStock([remove_st=True, min_list_year=2, delist_days=30])
+
+    坏股票过滤器
+    - remove_st: 是否剔除ST股票
+    - min_list_year: 最小上市年限，0关闭次新股过滤
+    - delist_days: 退市前N天剔除，0关闭临近退市过滤
+    )");
+
+
 }

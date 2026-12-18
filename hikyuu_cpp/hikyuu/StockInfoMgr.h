@@ -1,0 +1,61 @@
+#pragma once
+#include <string>
+#include <unordered_map>
+#include <utility>
+#include "utilities/datetime/Datetime.h"
+
+namespace hku {
+
+/** ST时间区间：first=戴帽开始时间，second=结束时间(摘帽/重组) */
+using StPeriod = std::pair<Datetime, Datetime>;
+
+class HKU_API StockInfoMgr {
+public:
+    using StockDateMap = std::unordered_map<std::string, std::pair<Datetime, Datetime>>;
+    /** code -> ST时间区间 */
+    using StPeriodMap = std::unordered_map<std::string, StPeriod>;
+
+    StockInfoMgr() = default;
+    ~StockInfoMgr() = default;
+
+    StockInfoMgr(const StockInfoMgr&) = delete;
+    StockInfoMgr& operator=(const StockInfoMgr&) = delete;
+
+    /**
+     * @brief 初始化，写死文件名，加载上市摘牌csv、ST信息csv
+     */
+    void init();
+
+    //===== 上市摘牌相关 =====
+    bool loadFromCsv(const std::string& filepath);
+    bool getDate(const std::string& code, Datetime& out_listdate, Datetime& out_delistdate) const;
+
+    //===== ST戴帽摘帽重组相关 =====
+    bool loadStCsv(const std::string& filepath);
+    bool getStPeriod(const std::string& code, Datetime& out_start, Datetime& out_end) const;
+    bool isST(const std::string& code, const Datetime& date) const;
+
+    /** 清空全部内部缓存(上市摘牌+ST) */
+    void clear();
+
+    /** 获取上市摘牌记录条数 */
+    size_t size() const { return m_data.size(); }
+
+    /** 获取ST记录条数 */
+    size_t stRecordCount() const { return m_st_period_map.size(); }
+
+    //===== 单例接口 =====
+    static StockInfoMgr& instance();
+    static void quit();
+
+private:
+    StockDateMap m_data;          // code -> <上市日期,退市日期>
+    StPeriodMap  m_st_period_map; // code -> <戴帽开始时间,结束时间>
+    static StockInfoMgr* s_instance;
+
+private:
+
+
+};
+
+} // namespace hku

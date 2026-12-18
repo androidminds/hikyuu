@@ -51,5 +51,9 @@ ScoresFilterPtr HKU_API SCFilter_Group(int group = 10, int group_index = 0);
  */
 ScoresFilterPtr HKU_API SCFilter_Price(double min_price = 10., double max_price = 100000.);
 
+ScoresFilterPtr HKU_API SCFilter_BadStock(bool remove_st = true,
+                                          int min_list_year = 2,
+                                          int delist_days = 30);
+
 /* @} */
 }  // namespace hku
