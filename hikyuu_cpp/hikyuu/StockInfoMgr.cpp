@@ -9,7 +9,6 @@
 namespace fs = std::filesystem;
 
 namespace hku {
-
 namespace {
 
 // 一次性读取整个文件到out，二进制模式；使用u8path兼容Windows中文路径
@@ -68,7 +67,6 @@ static void splitCsvLine(std::string_view line, std::vector<std::string_view>& o
         }
     }
     out.emplace_back(line.data() + start, line.size() - start);
-
     // 移除每个字段外层双引号
     for (auto& v : out) {
         if (v.size() >= 2 && v.front() == '"' && v.back() == '"') {
@@ -82,7 +80,6 @@ static void splitCsvLine(std::string_view line, std::vector<std::string_view>& o
 void StockInfoMgr::init() {
     const std::string stock_list_csv = "D:/astock_data/all_stock_meta_info.csv";
     const std::string st_info_csv    = "D:/astock_data/stock_st_info.csv";
-
     HKU_INFO("StockInfoMgr: start loading stock list csv: {}", stock_list_csv);
     bool ret1 = loadFromCsv(stock_list_csv);
     if(ret1) {
@@ -107,7 +104,6 @@ bool StockInfoMgr::loadFromCsv(const std::string& filepath) {
         return false;
     }
     m_data.clear();
-
     std::string_view content = stripBomView(buf);
     if (content.empty()) {
         return false;
@@ -154,21 +150,36 @@ bool StockInfoMgr::loadFromCsv(const std::string& filepath) {
         Datetime list_dt = Null<Datetime>();
         Datetime delist_dt = Null<Datetime>();
 
+        // 解析上市日期，业务强制要求必须有效
         if (!list_sv.empty()) {
             try {
                 list_dt = Datetime(std::string(list_sv));
             } catch (...) {
+                HKU_ERROR("parse list date failed! code={}, raw=[{}]", code, list_sv);
                 list_dt = Null<Datetime>();
             }
+        } else {
+            HKU_ERROR("list_sv empty! code={}", code);
         }
+
+        // 解析退市日期：允许空、允许解析失败，未退市保持Null
         if (!delist_sv.empty()) {
             try {
                 delist_dt = Datetime(std::string(delist_sv));
             } catch (...) {
+                HKU_WARN("parse delist date warn, code={}, raw=[{}]", code, delist_sv);
                 delist_dt = Null<Datetime>();
             }
         }
-        m_data[code] = std::make_pair(list_dt, delist_dt);
+
+        // 上市日期无效，直接丢弃本条记录，不存入map
+        if(list_dt.isNull())
+        {
+            HKU_ERROR("drop stock because list_date invalid, code={}", code);
+            continue;
+        }
+
+        m_data[code] = StockListInfo{list_dt, delist_dt};
     }
     return true;
 }
@@ -180,8 +191,9 @@ bool StockInfoMgr::getDate(const std::string& code, Datetime& out_listdate, Date
         out_delistdate = Null<Datetime>();
         return false;
     }
-    out_listdate = it->second.first;
-    out_delistdate = it->second.second;
+    const auto& info = it->second;
+    out_listdate  = info.list_date;
+    out_delistdate = info.delist_date;
     return true;
 }
 
@@ -192,7 +204,6 @@ bool StockInfoMgr::loadStCsv(const std::string& filepath) {
         return false;
     }
     m_st_period_map.clear();
-
     std::string_view content = stripBomView(buf);
     if (content.empty()) return false;
 
@@ -262,7 +273,6 @@ bool StockInfoMgr::loadStCsv(const std::string& filepath) {
     for (auto& item : tmp_rows) {
         const std::string& code = item.first;
         auto& rows = item.second;
-
         Datetime final_start = Null<Datetime>();
         for (auto& r : rows) {
             if (!r.start.isNull()) {
