@@ -37,7 +37,7 @@ public:
     void init();
 
     //===== 上市摘牌相关 =====
-    bool loadFromCsv(const std::string& filepath);
+    bool loadMetaInfoCsv(const std::string& filepath);
 
     /**
      * @brief 获取股票上市、退市日期
@@ -46,7 +46,7 @@ public:
      * @param out_delistdate [out]退市日期，未退市为Null
      * @return true 记录存在且上市日期解析有效；false 不存在或上市日期解析失败被丢弃
      */
-    bool getDate(const std::string& code, Datetime& out_listdate, Datetime& out_delistdate) const;
+    bool getMetaInfo(const std::string& code, Datetime& out_listdate, Datetime& out_delistdate) const;
 
     //===== ST戴帽摘帽重组相关 =====
     bool loadStCsv(const std::string& filepath);

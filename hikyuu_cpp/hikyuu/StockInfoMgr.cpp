@@ -11,7 +11,6 @@ namespace fs = std::filesystem;
 namespace hku {
 namespace {
 
-// 一次性读取整个文件到out，二进制模式；使用u8path兼容Windows中文路径
 static bool readWholeFile(const std::string& path, std::string& out) {
     std::ifstream f(fs::u8path(path), std::ios::binary);
     if (!f.is_open()) {
@@ -27,7 +26,6 @@ static bool readWholeFile(const std::string& path, std::string& out) {
     return true;
 }
 
-// 去除文件开头UTF‑8 BOM，返回偏移后的view；不修改原始string
 static std::string_view stripBomView(const std::string& s) {
     std::string_view v(s);
     if (v.size() >= 3) {
@@ -41,7 +39,6 @@ static std::string_view stripBomView(const std::string& s) {
     return v;
 }
 
-// trim view：去除前后 空格 \t \r \n
 static std::string_view trimView(std::string_view s) {
     while (!s.empty() && (s.front() == ' ' || s.front() == '\t' || s.front() == '\r' || s.front() == '\n')) {
         s.remove_prefix(1);
@@ -52,7 +49,6 @@ static std::string_view trimView(std::string_view s) {
     return s;
 }
 
-// csv分割：支持双引号，引号内部逗号不分割；剥离字段外层双引号
 static void splitCsvLine(std::string_view line, std::vector<std::string_view>& out) {
     out.clear();
     size_t start = 0;
@@ -67,12 +63,27 @@ static void splitCsvLine(std::string_view line, std::vector<std::string_view>& o
         }
     }
     out.emplace_back(line.data() + start, line.size() - start);
-    // 移除每个字段外层双引号
     for (auto& v : out) {
         if (v.size() >= 2 && v.front() == '"' && v.back() == '"') {
             v = v.substr(1, v.size() - 2);
         }
     }
+}
+
+// 清洗表头字符串，无Qt依赖
+static std::string cleanHeader(std::string_view sv) {
+    std::string s(sv);
+    // 简单去除常见干扰字符：全角空格、零宽字符
+    s.erase(std::remove_if(s.begin(), s.end(), [](char ch) {
+        return static_cast<unsigned char>(ch) == 0xE3 ||
+               static_cast<unsigned char>(ch) == 0x80 ||
+               static_cast<unsigned char>(ch) == 0x8B;
+    }), s.end());
+
+    size_t st = s.find_first_not_of(" \t\r\n");
+    if (st == std::string::npos) return "";
+    size_t ed = s.find_last_not_of(" \t\r\n");
+    return s.substr(st, ed - st + 1);
 }
 
 } // namespace
@@ -81,7 +92,7 @@ void StockInfoMgr::init() {
     const std::string stock_list_csv = "D:/astock_data/all_stock_meta_info.csv";
     const std::string st_info_csv    = "D:/astock_data/stock_st_info.csv";
     HKU_INFO("StockInfoMgr: start loading stock list csv: {}", stock_list_csv);
-    bool ret1 = loadFromCsv(stock_list_csv);
+    bool ret1 = loadMetaInfoCsv(stock_list_csv);
     if(ret1) {
         HKU_INFO("StockInfoMgr: load stock list csv success, total records: {}", m_data.size());
     } else {
@@ -97,7 +108,7 @@ void StockInfoMgr::init() {
     }
 }
 
-bool StockInfoMgr::loadFromCsv(const std::string& filepath) {
+bool StockInfoMgr::loadMetaInfoCsv(const std::string& filepath) {
     std::string buf;
     if (!readWholeFile(filepath, buf)) {
         HKU_ERROR("StockInfoMgr open csv failed: {}", filepath);
@@ -127,9 +138,29 @@ bool StockInfoMgr::loadFromCsv(const std::string& filepath) {
         return line;
     };
 
-    // 跳过表头
+    // ==========表头处理：动态查找列索引，不再硬编码0,1,2==========
     std::string_view header = nextLine();
     if (header.empty()) return false;
+
+    std::vector<std::string_view> header_cols;
+    splitCsvLine(header, header_cols);
+
+    int code_col = -1;
+    int list_date_col = -1;
+    int delist_date_col = -1;
+
+    for (size_t i = 0; i < header_cols.size(); ++i) {
+        std::string h = cleanHeader(header_cols[i]);
+        if (h == "代码")      code_col = static_cast<int>(i);
+        if (h == "上市日期")  list_date_col = static_cast<int>(i);
+        if (h == "退市日期")  delist_date_col = static_cast<int>(i);
+    }
+
+    if (code_col < 0 || list_date_col < 0) {
+        HKU_ERROR("StockInfoMgr csv missing key column. code_col={}, list_date_col={}", code_col, list_date_col);
+        return false;
+    }
+    // ==========================================================
 
     std::vector<std::string_view> cols;
     while (pos < content.size()) {
@@ -138,11 +169,17 @@ bool StockInfoMgr::loadFromCsv(const std::string& filepath) {
         if (line.empty()) continue;
 
         splitCsvLine(line, cols);
-        if (cols.size() < 3) continue;
 
-        std::string_view code_sv     = trimView(cols[0]);
-        std::string_view list_sv     = trimView(cols[1]);
-        std::string_view delist_sv   = trimView(cols[2]);
+        // 校验行字段数量，delist允许-1（csv无该列）
+        if(static_cast<int>(cols.size()) <= std::max(code_col, list_date_col))
+            continue;
+
+        std::string_view code_sv     = trimView(cols[code_col]);
+        std::string_view list_sv     = trimView(cols[list_date_col]);
+        std::string_view delist_sv;
+        if(delist_date_col >=0 && static_cast<int>(cols.size())>delist_date_col) {
+            delist_sv = trimView(cols[delist_date_col]);
+        }
 
         if (code_sv.empty()) continue;
         std::string code(code_sv);
@@ -150,7 +187,6 @@ bool StockInfoMgr::loadFromCsv(const std::string& filepath) {
         Datetime list_dt = Null<Datetime>();
         Datetime delist_dt = Null<Datetime>();
 
-        // 解析上市日期，业务强制要求必须有效
         if (!list_sv.empty()) {
             try {
                 list_dt = Datetime(std::string(list_sv));
@@ -158,11 +194,8 @@ bool StockInfoMgr::loadFromCsv(const std::string& filepath) {
                 HKU_ERROR("parse list date failed! code={}, raw=[{}]", code, list_sv);
                 list_dt = Null<Datetime>();
             }
-        } else {
-            HKU_ERROR("list_sv empty! code={}", code);
-        }
+        } 
 
-        // 解析退市日期：允许空、允许解析失败，未退市保持Null
         if (!delist_sv.empty()) {
             try {
                 delist_dt = Datetime(std::string(delist_sv));
@@ -172,19 +205,13 @@ bool StockInfoMgr::loadFromCsv(const std::string& filepath) {
             }
         }
 
-        // 上市日期无效，直接丢弃本条记录，不存入map
-        if(list_dt.isNull())
-        {
-            HKU_ERROR("drop stock because list_date invalid, code={}", code);
-            continue;
-        }
-
+        // 沿用头文件定义的 StockListInfo，不改动头
         m_data[code] = StockListInfo{list_dt, delist_dt};
     }
     return true;
 }
 
-bool StockInfoMgr::getDate(const std::string& code, Datetime& out_listdate, Datetime& out_delistdate) const {
+bool StockInfoMgr::getMetaInfo(const std::string& code, Datetime& out_listdate, Datetime& out_delistdate) const {
     auto it = m_data.find(code);
     if (it == m_data.end()) {
         out_listdate = Null<Datetime>();
@@ -225,9 +252,32 @@ bool StockInfoMgr::loadStCsv(const std::string& filepath) {
         return line;
     };
 
-    // 跳过表头
+    // ST CSV表头动态解析，取消硬编码 cols[0],cols[2],cols[3],cols[4]
     std::string_view header = nextLine();
     if (header.empty()) return false;
+
+    std::vector<std::string_view> header_cols;
+    splitCsvLine(header, header_cols);
+
+    int st_code_col = -1;
+    int st_start_col = -1;
+    int st_remove_col = -1;
+    int st_reorg_col = -1;
+
+    for(size_t i=0;i<header_cols.size();i++)
+    {
+        std::string h = cleanHeader(header_cols[i]);
+        if(h == "代码")        st_code_col = static_cast<int>(i);
+        if(h == "戴帽时间")    st_start_col = static_cast<int>(i);
+        if(h == "摘帽时间")    st_remove_col = static_cast<int>(i);
+        if(h == "重组时间")    st_reorg_col = static_cast<int>(i);
+    }
+
+    if(st_code_col <0 || st_start_col <0)
+    {
+        HKU_ERROR("StockInfoMgr st csv missing key column");
+        return false;
+    }
 
     struct StTmpRow {
         Datetime start;
@@ -243,13 +293,9 @@ bool StockInfoMgr::loadStCsv(const std::string& filepath) {
         if (line.empty()) continue;
 
         splitCsvLine(line, cols);
-        if (cols.size() < 5) continue;
+        if(static_cast<int>(cols.size()) <= st_code_col) continue;
 
-        std::string_view code_sv    = trimView(cols[0]);
-        std::string_view start_sv   = trimView(cols[2]);
-        std::string_view remove_sv  = trimView(cols[3]);
-        std::string_view reorganize_sv = trimView(cols[4]);
-
+        std::string_view code_sv    = trimView(cols[st_code_col]);
         if (code_sv.empty()) continue;
         std::string code(code_sv);
 
@@ -257,19 +303,22 @@ bool StockInfoMgr::loadStCsv(const std::string& filepath) {
         Datetime remove_dt = Null<Datetime>();
         Datetime reorganize_dt = Null<Datetime>();
 
-        if (!start_sv.empty()) {
-            try { start_dt = Datetime(std::string(start_sv)); } catch (...) { start_dt = Null<Datetime>(); }
+        if(st_start_col >=0 && static_cast<int>(cols.size())>st_start_col){
+            auto sv = trimView(cols[st_start_col]);
+            if(!sv.empty()){ try{ start_dt = Datetime(std::string(sv)); }catch(...){ start_dt=Null<Datetime>(); } }
         }
-        if (!remove_sv.empty()) {
-            try { remove_dt = Datetime(std::string(remove_sv)); } catch (...) { remove_dt = Null<Datetime>(); }
+        if(st_remove_col >=0 && static_cast<int>(cols.size())>st_remove_col){
+            auto sv = trimView(cols[st_remove_col]);
+            if(!sv.empty()){ try{ remove_dt = Datetime(std::string(sv)); }catch(...){ remove_dt=Null<Datetime>(); } }
         }
-        if (!reorganize_sv.empty()) {
-            try { reorganize_dt = Datetime(std::string(reorganize_sv)); } catch (...) { reorganize_dt = Null<Datetime>(); }
+        if(st_reorg_col >=0 && static_cast<int>(cols.size())>st_reorg_col){
+            auto sv = trimView(cols[st_reorg_col]);
+            if(!sv.empty()){ try{ reorganize_dt = Datetime(std::string(sv)); }catch(...){ reorganize_dt=Null<Datetime>(); } }
         }
+
         tmp_rows[code].push_back({start_dt, remove_dt, reorganize_dt});
     }
 
-    // 聚合每只股票ST记录
     for (auto& item : tmp_rows) {
         const std::string& code = item.first;
         auto& rows = item.second;
@@ -306,8 +355,9 @@ bool StockInfoMgr::getStPeriod(const std::string& code, Datetime& out_start, Dat
         out_end = Null<Datetime>();
         return false;
     }
-    out_start = it->second.first;
-    out_end = it->second.second;
+    const auto& p = it->second;
+    out_start = p.first;
+    out_end   = p.second;
     return true;
 }
 

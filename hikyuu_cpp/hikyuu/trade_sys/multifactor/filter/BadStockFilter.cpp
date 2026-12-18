@@ -46,7 +46,7 @@ ScoreRecordList BadStockFilter::_filter(const ScoreRecordList& scores,
             continue;
         }
         std::string code = stk.market_code();
-        
+
         // 1. 剔除ST股票
         if (remove_st) {
             bool is_st = mgr.isST(code, date);
@@ -56,25 +56,25 @@ ScoreRecordList BadStockFilter::_filter(const ScoreRecordList& scores,
         }
 
         Datetime list_dt, delist_dt;
-        bool has_info = mgr.getDate(code, list_dt, delist_dt);
-        HKU_INFO("run filter: {} {} {}", has_info, list_dt, delist_dt);
-        if (!has_info || list_dt.isNull()) {
-            continue; // 无上市日期直接剔除
-        }
+        bool has_info = mgr.getMetaInfo(code, list_dt, delist_dt);
 
-        // 2. 次新股过滤：上市满 min_year 年才保留
-        Datetime threshold_dt = list_dt;
-        for (int i = 0; i < min_year; ++i) { 
-            threshold_dt = threshold_dt.nextYear();
-        }
-        if (date < threshold_dt) {
-            continue;
+        if (min_year > 0 && has_info && !list_dt.isNull()) {
+            // 2. 次新股过滤：上市满 min_year 年才保留
+            Datetime threshold_dt = list_dt;
+            for (int i = 0; i < min_year; ++i) { 
+                threshold_dt = threshold_dt.nextYear();
+            }
+            if (date < threshold_dt) {
+                continue;
+            }
         }
 
         // 3. 临近退市过滤：delist_days>0，且退市日期有效，则退市前N天剔除
         if (delist_days > 0 && !delist_dt.isNull()) {
+            HKU_INFO("filter: , delist stock {} {} {}", code, date, delist_dt);
             Datetime cutoff = date + Days(delist_days);
             if (cutoff >= delist_dt) {
+                HKU_INFO("filter: , pass delist stock {} {} {}", code, date, delist_dt);
                 continue;
             }
         }
