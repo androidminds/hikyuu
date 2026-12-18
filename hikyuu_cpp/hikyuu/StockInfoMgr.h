@@ -65,9 +65,10 @@ public:
     static void quit();
 
 private:
-    StockDateMap m_data;          // code -> 上市退市信息
-    StPeriodMap  m_st_period_map; // code -> <戴帽开始时间,结束时间>
     static StockInfoMgr* s_instance;
+    std::unordered_map<uint64_t, StockListInfo> m_data;                       
+    std::unordered_map<uint64_t, std::pair<Datetime, Datetime>> m_st_period_map; 
+
 };
 
 } // namespace hku
